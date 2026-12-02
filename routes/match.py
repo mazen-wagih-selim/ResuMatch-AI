@@ -1,3 +1,4 @@
+import gc
 import os
 from flask import Blueprint, request, jsonify
 import pickle
@@ -16,17 +17,58 @@ with open(os.path.join(BASE_DIR, 'models', 'tfidf_vectorizer.pkl'), 'rb') as f:
 with open(os.path.join(BASE_DIR, 'models', 'job_vectors.pkl'), 'rb') as f:
     job_vectors = pickle.load(f)
 
-# ── Load SBERT (lazy-loaded on first SBERT request to save RAM) ──
-_sbert_model = None
+# ── Load SBERT (ONNX preferred for low RAM; SentenceTransformer fallback) ──
+_sbert_encoder = None
 job_embeddings = np.load(os.path.join(BASE_DIR, 'models', 'job_embeddings_sbert.npy'))
 
 
-def get_sbert_model():
-    global _sbert_model
-    if _sbert_model is None:
-        from sentence_transformers import SentenceTransformer
-        _sbert_model = SentenceTransformer('all-MiniLM-L6-v2')
-    return _sbert_model
+def _encode_texts_sbert(texts):
+    global _sbert_encoder
+    if _sbert_encoder is None:
+        try:
+            import onnxruntime as ort
+            from tokenizers import Tokenizer
+            from huggingface_hub import hf_hub_download
+
+            tok_path = hf_hub_download('sentence-transformers/all-MiniLM-L6-v2', 'tokenizer.json')
+            onnx_path = hf_hub_download('sentence-transformers/all-MiniLM-L6-v2', 'onnx/model_quint8_avx2.onnx')
+
+            tokenizer = Tokenizer.from_file(tok_path)
+            tokenizer.enable_truncation(max_length=256)
+            tokenizer.enable_padding(length=None)
+
+            sess_opts = ort.SessionOptions()
+            sess_opts.intra_op_num_threads = 1
+            sess_opts.inter_op_num_threads = 1
+            session = ort.InferenceSession(onnx_path, sess_options=sess_opts, providers=['CPUExecutionProvider'])
+            input_names = [inp.name for inp in session.get_inputs()]
+
+            def _onnx_encode(batch_texts):
+                all_embs = []
+                for start in range(0, len(batch_texts), 2):
+                    chunk = batch_texts[start:start + 2]
+                    encodings = tokenizer.encode_batch(chunk)
+                    input_ids = np.array([e.ids for e in encodings], dtype=np.int64)
+                    attention_mask = np.array([e.attention_mask for e in encodings], dtype=np.int64)
+                    feeds = {'input_ids': input_ids, 'attention_mask': attention_mask}
+                    if 'token_type_ids' in input_names:
+                        feeds['token_type_ids'] = np.array([e.type_ids for e in encodings], dtype=np.int64)
+                    token_embs = session.run(None, feeds)[0]
+                    mask_exp = attention_mask[..., None].astype(np.float32)
+                    summed = (token_embs * mask_exp).sum(axis=1)
+                    counts = np.clip(mask_exp.sum(axis=1), a_min=1e-9, a_max=None)
+                    embs = summed / counts
+                    norms = np.linalg.norm(embs, axis=1, keepdims=True)
+                    embs = embs / np.clip(norms, a_min=1e-12, a_max=None)
+                    all_embs.append(embs.astype(np.float32))
+                return np.vstack(all_embs)
+
+            _sbert_encoder = _onnx_encode
+        except Exception:
+            from sentence_transformers import SentenceTransformer
+            model = SentenceTransformer('all-MiniLM-L6-v2')
+            _sbert_encoder = lambda batch_texts: model.encode(batch_texts, batch_size=2, show_progress_bar=False)
+    return _sbert_encoder(texts)
 
 # ── Load Jobs ─────────────────────────────────────────
 df_jobs = pd.read_csv(os.path.join(BASE_DIR, 'data', 'cleaned_jobs_unique.csv'))
@@ -54,7 +96,7 @@ def match():
         return jsonify({'error': 'Could not extract valid English text from the resume'}), 400
 
     if model_type == 'sbert':
-        resume_vec = get_sbert_model().encode([cleaned])
+        resume_vec = _encode_texts_sbert([cleaned])
         scores = cosine_similarity(resume_vec, job_embeddings)[0]
     else:
         resume_vec = tfidf.transform([cleaned])
@@ -88,7 +130,12 @@ def live_jobs():
 
     # Fetch live jobs from Jobicy
     try:
-        response = req.get('https://jobicy.com/api/v2/remote-jobs?count=20', timeout=10)
+        response = req.get(
+            'https://jobicy.com/api/v2/remote-jobs?count=20',
+            headers={'User-Agent': 'ResuMatch/1.0'},
+            timeout=15
+        )
+        response.raise_for_status()
         jobs = response.json().get('jobs', [])
     except Exception as e:
         return jsonify({'error': f'Failed to fetch live jobs: {str(e)}'}), 500
@@ -107,10 +154,11 @@ def live_jobs():
         return jsonify({'error': 'Could not extract valid English text from the resume'}), 400
 
     if model_type == 'sbert':
-        sbert = get_sbert_model()
-        job_vecs = sbert.encode(job_texts)
-        resume_vec = sbert.encode([cleaned_resume])
+        job_vecs = _encode_texts_sbert(job_texts)
+        resume_vec = _encode_texts_sbert([cleaned_resume])
         scores = cosine_similarity(resume_vec, job_vecs)[0]
+        del job_vecs, resume_vec
+        gc.collect()
     else:
         from sklearn.feature_extraction.text import TfidfVectorizer
         live_tfidf = TfidfVectorizer(max_features=5000)

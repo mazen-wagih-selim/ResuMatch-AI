@@ -1392,14 +1392,19 @@ function selectModel(model) {
           }),
           wait(1400)
         ]);
-        const data = await res.json();
+        let data = {};
+        try {
+          data = await res.json();
+        } catch {
+          data = {};
+        }
         if (!res.ok || data.error) {
-          alert(data.error || 'Error processing resume.');
+          alert(data.error || `Server error (${res.status}). Please try again in a few seconds.`);
           return;
         }
         displayResults(data.matches);
-      } catch {
-        alert('Error connecting to backend. Make sure Flask is running!');
+      } catch (err) {
+        alert('Could not reach the backend server. Please wait a moment and try again.');
       } finally {
         btn.disabled = false;
         btn.textContent = 'Find My Matches →';

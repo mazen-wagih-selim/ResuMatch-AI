@@ -13,12 +13,14 @@ ENV HOME=/home/user \
 
 WORKDIR /home/user/app
 
-COPY --chown=user requirements.txt .
+# Install lightweight runtime dependencies (ONNX Runtime instead of heavy PyTorch to stay under 512MB RAM)
 RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu && \
-    pip install --no-cache-dir -r requirements.txt gunicorn
+    pip install --no-cache-dir \
+      flask flask-cors gunicorn pandas nltk scikit-learn==1.8.0 numpy requests \
+      onnxruntime tokenizers huggingface-hub
 
-RUN python -c "import nltk; nltk.download('stopwords', download_dir='/home/user/nltk_data'); nltk.download('wordnet', download_dir='/home/user/nltk_data'); from sentence_transformers import SentenceTransformer; SentenceTransformer('all-MiniLM-L6-v2')"
+# Pre-download NLTK corpora and official quantized all-MiniLM-L6-v2 ONNX files during build
+RUN python -c "import nltk; nltk.download('stopwords', download_dir='/home/user/nltk_data'); nltk.download('wordnet', download_dir='/home/user/nltk_data'); from huggingface_hub import hf_hub_download; hf_hub_download('sentence-transformers/all-MiniLM-L6-v2', 'tokenizer.json'); hf_hub_download('sentence-transformers/all-MiniLM-L6-v2', 'onnx/model_quint8_avx2.onnx')"
 
 COPY --chown=user . .
 
