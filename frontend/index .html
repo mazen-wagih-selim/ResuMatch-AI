@@ -597,6 +597,11 @@
   color: #0d0d0f;
 }
 
+.model-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 /* Live toggle */
 .source-toggle {
   display: flex;
@@ -929,7 +934,8 @@
 
 <div class="model-toggle">
   <button class="model-btn active" id="btnTfidf" onclick="selectModel('tfidf')">⚡ TF-IDF</button>
-  <button class="model-btn" id="btnSbert" onclick="selectModel('sbert')">🤖 SBERT</button>
+  <button class="model-btn" id="btnSbert" onclick="selectModel('sbert')">🤖 SBERT (Baseline)</button>
+  <button class="model-btn" id="btnSbertClf" onclick="selectModel('sbert_clf')" title="Experimental 3-class LinearSVC classifier (Static dataset only)">🧪 SBERT + SVM (Exp)</button>
 </div>
 
 <div class="source-toggle">
@@ -1111,12 +1117,22 @@ function toggleSource() {
   label.innerHTML = useLiveJobs 
     ? '<span class="live-dot"></span>Live' 
     : 'Static';
+  const clfBtn = document.getElementById('btnSbertClf');
+  if (clfBtn) {
+    clfBtn.disabled = useLiveJobs;
+    if (useLiveJobs && selectedModel === 'sbert_clf') {
+      selectModel('sbert');
+    }
+  }
 }
 
 function selectModel(model) {
+  if (useLiveJobs && model === 'sbert_clf') return;
   selectedModel = model;
   document.getElementById('btnTfidf').classList.toggle('active', model === 'tfidf');
   document.getElementById('btnSbert').classList.toggle('active', model === 'sbert');
+  const clfBtn = document.getElementById('btnSbertClf');
+  if (clfBtn) clfBtn.classList.toggle('active', model === 'sbert_clf');
 }
 
     const isLocalSeparateServer =

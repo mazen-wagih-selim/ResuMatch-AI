@@ -1,0 +1,18 @@
+{
+  "model_name": "SBERT all-MiniLM-L6-v2 + LinearSVC (balanced, C=0.2)",
+  "encoder": "sentence-transformers/all-MiniLM-L6-v2",
+  "feature_spec": "[u (384), v (384), |u-v| (384), u*v (384), cosine (1)] = 1537 dims",
+  "classes": [
+    "Good Fit",
+    "No Fit",
+    "Potential Fit"
+  ],
+  "sklearn_version": "1.8.0",
+  "train_rows": 51600,
+  "test_rows": 3100,
+  "test_metrics": {
+    "accuracy_pct": 75.65,
+    "macro_f1_pct": 56.31,
+    "weighted_f1_pct": 74.26
+  }
+}

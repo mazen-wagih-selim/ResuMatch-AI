@@ -79,6 +79,17 @@ df_jobs = pd.read_csv(os.path.join(BASE_DIR, 'data', 'cleaned_jobs_unique.csv'))
 SBERT_GOOD_FIT_THRESHOLD = 0.5835
 SBERT_POTENTIAL_FIT_THRESHOLD = 0.4753
 
+_sbert_fit_classifier = None
+EXP_CLASSIFIER_PATH = os.path.join(BASE_DIR, 'models', 'experimental', 'sbert_svm_fit_classifier.pkl')
+
+
+def _get_sbert_fit_classifier():
+    global _sbert_fit_classifier
+    if _sbert_fit_classifier is None:
+        with open(EXP_CLASSIFIER_PATH, 'rb') as f:
+            _sbert_fit_classifier = pickle.load(f)
+    return _sbert_fit_classifier
+
 
 def classify_sbert_fit(similarity):
     """Map a raw SBERT cosine similarity (0..1 scale) to a fit category."""
@@ -93,6 +104,17 @@ def classify_sbert_fit(similarity):
     if value >= SBERT_POTENTIAL_FIT_THRESHOLD:
         return 'Potential Fit'
     return 'No Fit'
+
+
+def classify_sbert_svm(resume_vec, job_vecs, cos_scores):
+    """Predict 3-class fit labels using the experimental LinearSVC classifier."""
+    clf = _get_sbert_fit_classifier()
+    u = np.asarray(resume_vec, dtype=np.float32).reshape(1, -1)
+    v = np.asarray(job_vecs, dtype=np.float32)
+    u_tiled = np.repeat(u, len(v), axis=0)
+    cos_col = np.asarray(cos_scores, dtype=np.float32).reshape(-1, 1)
+    features = np.hstack([u_tiled, v, np.abs(u_tiled - v), u_tiled * v, cos_col]).astype(np.float32)
+    return [str(label) for label in clf.predict(features)]
 
 
 @match_bp.route('/fields', methods=['GET'])
@@ -116,7 +138,7 @@ def match():
     if not cleaned:
         return jsonify({'error': 'Could not extract valid English text from the resume'}), 400
 
-    if model_type == 'sbert':
+    if model_type in ('sbert', 'sbert_clf'):
         resume_vec = _encode_texts_sbert([cleaned])
         scores = cosine_similarity(resume_vec, job_embeddings)[0]
     else:
@@ -124,8 +146,15 @@ def match():
         scores = cosine_similarity(resume_vec, job_vectors)[0]
 
     top_indices = scores.argsort()[::-1][:5]
+    svm_fits = None
+    if model_type == 'sbert_clf':
+        try:
+            svm_fits = classify_sbert_svm(resume_vec, job_embeddings[top_indices], scores[top_indices])
+        except Exception as e:
+            return jsonify({'error': f'Experimental classifier unavailable: {str(e)}'}), 500
+
     results = []
-    for i in top_indices:
+    for idx_pos, i in enumerate(top_indices):
         result = {
             'job_title': df_jobs['Job Title'][i],
             'score': round(float(scores[i]) * 100, 2)
@@ -134,6 +163,8 @@ def match():
             fit = classify_sbert_fit(scores[i])
             if fit is not None:
                 result['fit'] = fit
+        elif model_type == 'sbert_clf' and svm_fits is not None:
+            result['fit'] = svm_fits[idx_pos]
         results.append(result)
 
     return jsonify({
@@ -179,12 +210,14 @@ def live_jobs():
     if not cleaned_resume:
         return jsonify({'error': 'Could not extract valid English text from the resume'}), 400
 
-    if model_type == 'sbert':
+    if model_type in ('sbert', 'sbert_clf'):
         job_vecs = _encode_texts_sbert(job_texts)
         resume_vec = _encode_texts_sbert([cleaned_resume])
         scores = cosine_similarity(resume_vec, job_vecs)[0]
         del job_vecs, resume_vec
         gc.collect()
+        # Experimental static classifier is not applied to live Jobicy jobs
+        effective_model = 'sbert'
     else:
         from sklearn.feature_extraction.text import TfidfVectorizer
         live_tfidf = TfidfVectorizer(max_features=5000)
@@ -193,6 +226,7 @@ def live_jobs():
         job_vecs = live_tfidf.transform(job_texts)
         resume_vec = live_tfidf.transform([cleaned_resume])
         scores = cosine_similarity(resume_vec, job_vecs)[0]
+        effective_model = model_type
 
     top_indices = scores.argsort()[::-1][:5]
     results = []
@@ -208,4 +242,4 @@ def live_jobs():
             'score': round(float(scores[i]) * 100, 2)
         })
 
-    return jsonify({'matches': results, 'model_used': model_type, 'source': 'live'})
+    return jsonify({'matches': results, 'model_used': effective_model, 'source': 'live'})
