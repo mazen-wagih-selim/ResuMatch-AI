@@ -549,6 +549,24 @@
     .field-badge.hospitality { background: rgba(244,114,182,0.15); color: var(--rank3); }
     .field-badge.engineering { background: rgba(110,231,183,0.15); color: var(--accent); }
 
+    /* SBERT fit classification badges (static SBERT results only) */
+    .fit-badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 8px;
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-left: 8px;
+      margin-top: 8px;
+      border: 1px solid;
+    }
+
+    .fit-badge.good { background: rgba(110,231,183,0.15); color: #6ee7b7; border-color: rgba(110,231,183,0.45); }
+    .fit-badge.potential { background: rgba(251,191,36,0.15); color: #fbbf24; border-color: rgba(251,191,36,0.45); }
+    .fit-badge.none { background: rgba(248,113,113,0.15); color: #f87171; border-color: rgba(248,113,113,0.45); }
+
 /* Model Toggle */
 .model-toggle {
   display: flex;
@@ -1214,6 +1232,18 @@ function selectModel(model) {
       return `<span class="field-badge ${badgeClass}">${field || 'IT'}</span>`;
     }
 
+    // Fit category is only sent by the backend for static SBERT results.
+    // Anything else (TF-IDF, live jobs, unexpected values) renders nothing.
+    function getFitBadge(fit) {
+      const fitClasses = {
+        'Good Fit': 'good',
+        'Potential Fit': 'potential',
+        'No Fit': 'none'
+      };
+      if (typeof fit !== 'string' || !fitClasses[fit]) return '';
+      return `<span class="fit-badge ${fitClasses[fit]}">${fit}</span>`;
+    }
+
     function buildExplanation(job, score, index, keywords) {
       const intros = [
         `Your resume is a <strong>strong fit</strong> for this role.`,
@@ -1300,7 +1330,7 @@ function selectModel(model) {
             <div class="job-info">
               <div class="rank-badge">${rankLabels[i]}</div>
               <div class="job-title">${match.job_title}</div>
-              ${getFieldBadge(match.field)}
+              ${getFieldBadge(match.field)}${getFitBadge(match.fit)}
             </div>
             ${buildScoreRing(match.score, size)}
           </div>

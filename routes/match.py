@@ -73,6 +73,27 @@ def _encode_texts_sbert(texts):
 # ── Load Jobs ─────────────────────────────────────────
 df_jobs = pd.read_csv(os.path.join(BASE_DIR, 'data', 'cleaned_jobs_unique.csv'))
 
+# ── SBERT fit classification (static dataset only) ────
+# Thresholds are calibrated for raw SBERT cosine similarity against the
+# static job set. They must NOT be applied to TF-IDF scores or live jobs.
+SBERT_GOOD_FIT_THRESHOLD = 0.5835
+SBERT_POTENTIAL_FIT_THRESHOLD = 0.4753
+
+
+def classify_sbert_fit(similarity):
+    """Map a raw SBERT cosine similarity (0..1 scale) to a fit category."""
+    try:
+        value = float(similarity)
+    except (TypeError, ValueError):
+        return None
+    if not np.isfinite(value):
+        return None
+    if value >= SBERT_GOOD_FIT_THRESHOLD:
+        return 'Good Fit'
+    if value >= SBERT_POTENTIAL_FIT_THRESHOLD:
+        return 'Potential Fit'
+    return 'No Fit'
+
 
 @match_bp.route('/fields', methods=['GET'])
 def get_fields():
@@ -105,10 +126,15 @@ def match():
     top_indices = scores.argsort()[::-1][:5]
     results = []
     for i in top_indices:
-        results.append({
+        result = {
             'job_title': df_jobs['Job Title'][i],
             'score': round(float(scores[i]) * 100, 2)
-        })
+        }
+        if model_type == 'sbert':
+            fit = classify_sbert_fit(scores[i])
+            if fit is not None:
+                result['fit'] = fit
+        results.append(result)
 
     return jsonify({
         'matches': results,
