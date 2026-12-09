@@ -1336,6 +1336,7 @@ function selectModel(model) {
       matches.forEach((match, i) => {
         const rankClass = rankClasses[i] || 'rank-5';
         const size = i === 0 ? 64 : 52;
+        const clampedScore = Math.max(0, Math.min(100, Number(match.score) || 0));
         const keywords = extractKeywords(match.job_title);
         const explanation = buildExplanation(match.job_title, match.score, i, keywords);
 
@@ -1355,7 +1356,7 @@ function selectModel(model) {
               <span>Match Score</span><span>${match.score}%</span>
             </div>
             <div class="score-bar">
-              <div class="score-bar-fill" data-width="${Math.min(match.score * 3, 100)}"></div>
+              <div class="score-bar-fill" data-width="${clampedScore}"></div>
             </div>
           </div>
           <div class="explanation">${explanation}</div>
