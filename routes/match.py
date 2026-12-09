@@ -80,7 +80,9 @@ SBERT_GOOD_FIT_THRESHOLD = 0.5835
 SBERT_POTENTIAL_FIT_THRESHOLD = 0.4753
 
 _sbert_fit_classifier = None
-EXP_CLASSIFIER_PATH = os.path.join(BASE_DIR, 'models', 'experimental', 'sbert_svm_fit_classifier_aligned.pkl')
+_sbert_v3_job_embeddings = None
+EXP_CLASSIFIER_PATH = os.path.join(BASE_DIR, 'models', 'experimental', 'sbert_svm_fit_classifier_v3_onnx.pkl')
+EXP_JOB_EMBEDDINGS_PATH = os.path.join(BASE_DIR, 'models', 'experimental', 'job_embeddings_sbert_v3_onnx.npy')
 
 
 def _get_sbert_fit_classifier():
@@ -89,6 +91,13 @@ def _get_sbert_fit_classifier():
         with open(EXP_CLASSIFIER_PATH, 'rb') as f:
             _sbert_fit_classifier = pickle.load(f)
     return _sbert_fit_classifier
+
+
+def _get_sbert_v3_job_embeddings():
+    global _sbert_v3_job_embeddings
+    if _sbert_v3_job_embeddings is None:
+        _sbert_v3_job_embeddings = np.load(EXP_JOB_EMBEDDINGS_PATH)
+    return _sbert_v3_job_embeddings
 
 
 def classify_sbert_fit(similarity):
@@ -138,9 +147,16 @@ def match():
     if not cleaned:
         return jsonify({'error': 'Could not extract valid English text from the resume'}), 400
 
-    if model_type in ('sbert', 'sbert_clf'):
+    if model_type == 'sbert':
         resume_vec = _encode_texts_sbert([cleaned])
         scores = cosine_similarity(resume_vec, job_embeddings)[0]
+    elif model_type == 'sbert_clf':
+        resume_vec = _encode_texts_sbert([cleaned])
+        try:
+            exp_job_embs = _get_sbert_v3_job_embeddings()
+            scores = cosine_similarity(resume_vec, exp_job_embs)[0]
+        except Exception as e:
+            return jsonify({'error': f'Experimental classifier unavailable: {str(e)}'}), 500
     else:
         resume_vec = tfidf.transform([cleaned])
         scores = cosine_similarity(resume_vec, job_vectors)[0]
@@ -149,7 +165,7 @@ def match():
     svm_fits = None
     if model_type == 'sbert_clf':
         try:
-            svm_fits = classify_sbert_svm(resume_vec, job_embeddings[top_indices], scores[top_indices])
+            svm_fits = classify_sbert_svm(resume_vec, exp_job_embs[top_indices], scores[top_indices])
         except Exception as e:
             return jsonify({'error': f'Experimental classifier unavailable: {str(e)}'}), 500
 

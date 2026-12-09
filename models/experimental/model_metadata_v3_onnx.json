@@ -1,0 +1,19 @@
+{
+  "model_name": "SBERT all-MiniLM-L6-v2 (clean_text + uint8 ONNX aligned) + LinearSVC (balanced, C=0.2)",
+  "preprocessing": "preprocessing.cleaner.clean_text() for both training and inference",
+  "encoder": "sentence-transformers/all-MiniLM-L6-v2 (onnx/model_quint8_avx2.onnx)",
+  "feature_spec": "[u (384), v (384), |u-v| (384), u*v (384), cosine (1)] = 1537 dims",
+  "sklearn_version": "1.8.0",
+  "train_rows": 51600,
+  "test_rows": 3100,
+  "cv_groupkfold_macro_f1_pct": 67.91,
+  "test_metrics": {
+    "accuracy_pct": 74.74,
+    "macro_f1_pct": 55.61,
+    "weighted_f1_pct": 74.32
+  },
+  "preserved_artifacts": [
+    "sbert_svm_fit_classifier.pkl (V1)",
+    "sbert_svm_fit_classifier_aligned.pkl (V2)"
+  ]
+}
