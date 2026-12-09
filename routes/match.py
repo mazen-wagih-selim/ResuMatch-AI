@@ -80,7 +80,7 @@ SBERT_GOOD_FIT_THRESHOLD = 0.5835
 SBERT_POTENTIAL_FIT_THRESHOLD = 0.4753
 
 _sbert_fit_classifier = None
-EXP_CLASSIFIER_PATH = os.path.join(BASE_DIR, 'models', 'experimental', 'sbert_svm_fit_classifier.pkl')
+EXP_CLASSIFIER_PATH = os.path.join(BASE_DIR, 'models', 'experimental', 'sbert_svm_fit_classifier_aligned.pkl')
 
 
 def _get_sbert_fit_classifier():

@@ -1,0 +1,20 @@
+{
+  "model_name": "SBERT all-MiniLM-L6-v2 (clean_text aligned) + LinearSVC (balanced, C=0.2)",
+  "preprocessing": "preprocessing.cleaner.clean_text() for both training and inference",
+  "encoder": "sentence-transformers/all-MiniLM-L6-v2",
+  "feature_spec": "[u (384), v (384), |u-v| (384), u*v (384), cosine (1)] = 1537 dims",
+  "classes": [
+    "Good Fit",
+    "No Fit",
+    "Potential Fit"
+  ],
+  "sklearn_version": "1.8.0",
+  "train_rows": 51600,
+  "test_rows": 3100,
+  "test_metrics": {
+    "accuracy_pct": 75.26,
+    "macro_f1_pct": 55.83,
+    "weighted_f1_pct": 74.33
+  },
+  "preserved_v1_artifact": "sbert_svm_fit_classifier.pkl"
+}
