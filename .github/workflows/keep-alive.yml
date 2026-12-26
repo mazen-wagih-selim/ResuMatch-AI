@@ -2,16 +2,42 @@ name: Keep Render Experimental Service Awake
 
 on:
   schedule:
-    # Ping every 10 minutes to prevent Render Free Tier 15-minute spin-down
+    # Ping periodically to wake / keep Render Free Tier service warm
     - cron: "*/10 * * * *"
   workflow_dispatch:
+
+concurrency:
+  group: keep-alive-render-experimental
+  cancel-in-progress: true
 
 jobs:
   ping:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Ping ResuMatch Experimental Service
         run: |
-          curl -fsS --max-time 60 https://resumatch-ai-experimental.onrender.com/fields
-          echo ""
-          echo "Keep-alive ping succeeded."
+          URL="https://resumatch-ai-experimental.onrender.com/fields"
+          MAX_ATTEMPTS=5
+          RETRY_DELAY=15
+
+          for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
+            echo "Attempt ${attempt}/${MAX_ATTEMPTS}: pinging ${URL}..."
+            HTTP_CODE=$(curl -sS --connect-timeout 15 --max-time 90 -o /tmp/ping_response.txt -w "%{http_code}" "$URL") || HTTP_CODE="000"
+            echo "HTTP status: ${HTTP_CODE}"
+
+            if [[ "$HTTP_CODE" =~ ^2[0-9][0-9]$ ]]; then
+              cat /tmp/ping_response.txt
+              echo ""
+              echo "Keep-alive ping succeeded on attempt ${attempt}."
+              exit 0
+            fi
+
+            if [ "$attempt" -lt "$MAX_ATTEMPTS" ]; then
+              echo "Service returned HTTP ${HTTP_CODE} (likely Render cold start / transient 502). Retrying in ${RETRY_DELAY}s..."
+              sleep "$RETRY_DELAY"
+            fi
+          done
+
+          echo "All ${MAX_ATTEMPTS} keep-alive attempts failed (last HTTP status: ${HTTP_CODE})."
+          exit 1
